@@ -7,6 +7,8 @@ export interface FormatCandidate {
     type: string | null
     /** Visible text of the button and of its table row / list item */
     text: string
+    /** Direct file link when the row is an <a> (no processing needed), otherwise null */
+    href: string | null
 }
 
 export function parseResolution(raw: string | null | undefined): number | null {
@@ -17,6 +19,10 @@ export function parseResolution(raw: string | null | undefined): number | null {
     const match = raw.match(/(\d{3,4})\s*p/i)
 
     return match ? parseInt(match[1], 10) : null
+}
+
+function isMp4(candidate: FormatCandidate): boolean {
+    return candidate.type === null || candidate.type.toLowerCase() === 'mp4'
 }
 
 function rank(candidate: FormatCandidate): number | null {
@@ -38,8 +44,17 @@ function rank(candidate: FormatCandidate): number | null {
  * resolution is read from the label first, then from data-fquality.
  */
 export function pickBestMp4(candidates: FormatCandidate[]): FormatCandidate | null {
-    const mp4s = candidates.filter(candidate => candidate.type === null || candidate.type.toLowerCase() === 'mp4')
+    const mp4s = candidates.filter(isMp4)
 
+    return bestOf(mp4s)
+}
+
+/** Best mp4 that already exposes a direct link (used when the processing of the best one fails) */
+export function pickBestDirect(candidates: FormatCandidate[]): FormatCandidate | null {
+    return bestOf(candidates.filter(candidate => isMp4(candidate) && candidate.href))
+}
+
+function bestOf(mp4s: FormatCandidate[]): FormatCandidate | null {
     if (mp4s.length === 0) {
         return null
     }

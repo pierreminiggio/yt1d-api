@@ -7,6 +7,8 @@ export interface FormatCandidate {
     type: string | null;
     /** Visible text of the button and of its table row / list item */
     text: string;
+    /** Direct file link when the row is an <a> (no processing needed), otherwise null */
+    href: string | null;
 }
 export declare function parseResolution(raw: string | null | undefined): number | null;
 /**
@@ -14,3 +16,5 @@ export declare function parseResolution(raw: string | null | undefined): number 
  * resolution is read from the label first, then from data-fquality.
  */
 export declare function pickBestMp4(candidates: FormatCandidate[]): FormatCandidate | null;
+/** Best mp4 that already exposes a direct link (used when the processing of the best one fails) */
+export declare function pickBestDirect(candidates: FormatCandidate[]): FormatCandidate | null;

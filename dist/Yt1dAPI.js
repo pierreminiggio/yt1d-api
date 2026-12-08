@@ -10,15 +10,18 @@ const FormatPicker_1 = require("./FormatPicker");
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const PICK_ATTRIBUTE = 'data-yt1d-pick';
 const FORMAT_BUTTONS_SELECTOR = 'button[data-fquality], a[data-fquality], [data-ftype][data-fquality]';
-const DOWNLOAD_LINK_SELECTORS = ['#A_downloadUrl', 'a#download-link', 'a.btn-download[href^="http"]'];
+const DOWNLOAD_LINK_SELECTORS = ['#A_downloadUrl', '#myModal a[href^="http"]'];
 class Yt1dAPI {
     constructor() {
         this.puppeteerOptions = {
-            args: ['--no-sandbox', '--disable-blink-features=AutomationControlled']
+            args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'],
+            // The Cloudflare check is much more likely to pass in a real (headed) Chrome : run it under xvfb in CI
+            headless: process.env.YT1D_HEADLESS !== 'false'
         };
         /** Where the page HTML + screenshot are dumped when something fails (env YT1D_DEBUG_DIR by default) */
         this.debugDir = process.env.YT1D_DEBUG_DIR || null;
-        this.formatsTimeout = 45000;
+        this.lastCaptchaClick = 0;
+        this.formatsTimeout = 90000;
         this.downloadLinkTimeout = 60000;
     }
     async getDownloadLink(videoLink) {
@@ -30,6 +33,9 @@ class Yt1dAPI {
             const mainPage = page;
             await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
             await page.setViewport({ width: 1366, height: 900 });
+            await page.evaluateOnNewDocument(() => {
+                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+            });
             // The site opens ad popups on clicks, they steal the focus and hide the results
             browser.on('targetcreated', async (target) => {
                 try {
@@ -63,8 +69,21 @@ class Yt1dAPI {
             if (!best) {
                 throw Error('No mp4 format found. Formats seen: ' + JSON.stringify(candidates));
             }
-            await this.clickCandidate(page, best);
-            return await this.waitForDownloadUrl(page);
+            // Rows that are direct links (usually 360p) need no processing
+            if (best.href) {
+                return best.href;
+            }
+            try {
+                await this.clickCandidate(page, best);
+                return await this.waitForDownloadUrl(page);
+            }
+            catch (processingError) {
+                const direct = (0, FormatPicker_1.pickBestDirect)(candidates);
+                if (direct && direct.href) {
+                    return direct.href;
+                }
+                throw processingError;
+            }
         }
         catch (error) {
             await this.dumpDebug(page);
@@ -80,11 +99,13 @@ class Yt1dAPI {
             return nodes.map((node, index) => {
                 const row = node.closest('tr, li, .row, .list-group-item') || node.parentElement;
                 const text = ((node.textContent || '') + ' ' + (row ? row.textContent || '' : '')).replace(/\s+/g, ' ').trim();
+                const href = node.tagName === 'A' ? node.href : '';
                 return {
                     index,
                     quality: node.getAttribute('data-fquality'),
                     type: node.getAttribute('data-ftype'),
-                    text
+                    text,
+                    href: href && /^https?:/.test(href) ? href : null
                 };
             });
         }, FORMAT_BUTTONS_SELECTOR);
@@ -98,13 +119,41 @@ class Yt1dAPI {
             if (candidates.length > 0) {
                 return candidates;
             }
+            await this.tryPassCloudflareCheck(page);
             if (Date.now() - lastRetry > 12000) {
                 lastRetry = Date.now();
                 await retrySubmit();
             }
             await sleep(1000);
         }
-        throw Error('Timeout while waiting for the format buttons (' + FORMAT_BUTTONS_SELECTOR + ')');
+        const challenge = await page.evaluate(() => !!document.querySelector('#captchaContainer iframe, .cf-turnstile'));
+        throw Error('Timeout while waiting for the format buttons (' + FORMAT_BUTTONS_SELECTOR + '). '
+            + 'Cloudflare check still displayed : ' + (challenge ? 'yes' : 'no'));
+    }
+    /**
+     * The results list is replaced by a Cloudflare Turnstile check until it is passed.
+     * It's usually automatic, but when the checkbox is shown we click it.
+     */
+    async tryPassCloudflareCheck(page) {
+        const now = Date.now();
+        if (now - this.lastCaptchaClick < 5000) {
+            return;
+        }
+        try {
+            const frame = await page.$('#captchaContainer iframe, .cf-turnstile iframe');
+            if (!frame) {
+                return;
+            }
+            const box = await frame.boundingBox();
+            if (!box || box.width < 50) {
+                return;
+            }
+            this.lastCaptchaClick = now;
+            await page.mouse.click(box.x + 30, box.y + box.height / 2, { delay: 80 });
+        }
+        catch (e) {
+            // The widget may be re-rendering
+        }
     }
     async clickCandidate(page, candidate) {
         await page.evaluate((selector, index, attribute) => {
@@ -141,10 +190,7 @@ class Yt1dAPI {
                         return href;
                     }
                 }
-                // Last resort : any link pointing to a video file / googlevideo
-                const anchors = Array.from(document.querySelectorAll('a[href^="http"]'));
-                const direct = anchors.find(anchor => /googlevideo\.com|\.mp4(\?|$)/i.test(anchor.href));
-                return direct ? direct.href : null;
+                return null;
             }, DOWNLOAD_LINK_SELECTORS);
             if (url) {
                 return url;

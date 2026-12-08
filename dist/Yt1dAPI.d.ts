@@ -7,11 +7,17 @@ export default class Yt1dAPI {
     puppeteerOptions: PuppeteerOptions;
     /** Where the page HTML + screenshot are dumped when something fails (env YT1D_DEBUG_DIR by default) */
     debugDir: string | null;
+    private lastCaptchaClick;
     formatsTimeout: number;
     downloadLinkTimeout: number;
     getDownloadLink(videoLink: string): Promise<string>;
     private collectCandidates;
     private waitForFormats;
+    /**
+     * The results list is replaced by a Cloudflare Turnstile check until it is passed.
+     * It's usually automatic, but when the checkbox is shown we click it.
+     */
+    private tryPassCloudflareCheck;
     private clickCandidate;
     private waitForDownloadUrl;
     private dumpDebug;

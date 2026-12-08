@@ -13,12 +13,13 @@ jobs:
     steps:
       - uses: actions/checkout@main
       - uses: actions/setup-node@main
-      - run: sudo apt update
+      - run: sudo apt update && sudo apt install -y xvfb
       - run: npm i
-      - run: node dist/cli.js "$link" > link.txt
+      - run: xvfb-run -a node dist/cli.js "$link" > link.txt
         env:
           link: ${{ github.event.inputs.link }}
           YT1D_DEBUG_DIR: debug
+          YT1D_HEADLESS: "false"
       - uses: actions/upload-artifact@v4
         with:
           name: link.txt

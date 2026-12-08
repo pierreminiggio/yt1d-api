@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseResolution, pickBestMp4, FormatCandidate } from '../src/FormatPicker'
+import { parseResolution, pickBestMp4, pickBestDirect, FormatCandidate } from '../src/FormatPicker'
 
 const c = (over: Partial<FormatCandidate>): FormatCandidate => ({
-    index: 0, quality: null, type: 'mp4', text: '', ...over
+    index: 0, quality: null, type: 'mp4', text: '', href: null, ...over
 })
 
 test('parseResolution reads "1080p" style labels', () => {
@@ -59,4 +59,30 @@ test('pickBestMp4 returns the first mp4 when nothing is rankable', () => {
 test('pickBestMp4 returns null when there is no candidate', () => {
     assert.equal(pickBestMp4([]), null)
     assert.equal(pickBestMp4([c({ type: 'mp3', text: '128kbps' })]), null)
+})
+
+// Rows copied from the real yt1d.lol results page (data-fquality is "128" on every row)
+const realRows: FormatCandidate[] = [
+    c({ index: 0, quality: '128', type: 'm4a', text: 'Download 128k (.m4a) 3.71MB Download' }),
+    c({ index: 1, quality: '128', type: 'mp3', text: 'Download 128k (.mp3) 3.74MB Download' }),
+    c({ index: 2, quality: '128', type: 'mp3', text: 'Download 320k (.mp3) 9.35MB Download' }),
+    c({ index: 3, quality: '128', type: 'mp4', text: 'Download 720p60 mp4 | avc1 57.02MB Download' }),
+    c({ index: 4, quality: '128', type: 'mp4', text: 'Download 720p mp4 | avc1 41.84MB Download' }),
+    c({ index: 5, quality: '128', type: 'mp4', text: 'Download 360p mp4 | avc1 12.3MB Download', href: 'https://rr2.googlevideo.com/videoplayback?itag=18' }),
+]
+
+test('pickBestMp4 works on the real page rows (720p60 beats 360p, audio ignored)', () => {
+    assert.equal(pickBestMp4(realRows)?.index, 3)
+})
+
+test('pickBestDirect returns the best mp4 that already has a direct link', () => {
+    assert.equal(pickBestDirect(realRows)?.index, 5)
+})
+
+test('pickBestDirect returns null when no candidate has a direct link', () => {
+    assert.equal(pickBestDirect(realRows.slice(0, 5)), null)
+})
+
+test('pickBestDirect ignores non-mp4 candidates with a link', () => {
+    assert.equal(pickBestDirect([c({ type: 'mp3', text: '128k', href: 'https://x' })]), null)
 })
