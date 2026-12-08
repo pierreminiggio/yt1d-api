@@ -15,10 +15,17 @@ jobs:
       - uses: actions/setup-node@main
       - run: sudo apt update
       - run: npm i
-      - run: node dist/cli.js $link > link.txt
+      - run: node dist/cli.js "$link" > link.txt
         env:
           link: ${{ github.event.inputs.link }}
+          YT1D_DEBUG_DIR: debug
       - uses: actions/upload-artifact@v4
         with:
           name: link.txt
           path: link.txt
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: debug
+          path: debug
+          if-no-files-found: ignore

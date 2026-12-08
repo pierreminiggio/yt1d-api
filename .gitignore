@@ -1,3 +1,5 @@
 /dist/test.*
 /node_modules
 /tsconfig.tsbuildinfo
+/.test-build
+/debug

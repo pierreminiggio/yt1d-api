@@ -15,4 +15,7 @@ const link = args[2];
 
     const downloadLink = await api.getDownloadLink(link)
     console.log(downloadLink)
-})()
+})().catch((error: any) => {
+    console.error(error && error.message ? error.message : error)
+    process.exit(1)
+})

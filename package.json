@@ -6,7 +6,8 @@
     "scripts": {
         "build": "tsc -d",
         "cli": "tsc -d && node dist/cli.js",
-        "test": "tsc -d && node dist/test.js"
+        "test": "tsc -d && node dist/test.js",
+        "test:unit": "tsc -p tsconfig.test.json && node --test .test-build/tests/*.test.js"
     },
     "repository": {
         "type": "git",
@@ -19,6 +20,7 @@
     },
     "homepage": "https://github.com/pierreminiggio/yt1d-api#readme",
     "devDependencies": {
+        "@types/node": "^18.19.130",
         "@types/node-fetch": "^2.6.1",
         "node-fetch": "^2.6.1",
         "typescript": "^4.3.5"
