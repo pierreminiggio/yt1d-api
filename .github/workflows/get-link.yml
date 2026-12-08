@@ -20,6 +20,7 @@ jobs:
           link: ${{ github.event.inputs.link }}
           YT1D_DEBUG_DIR: debug
           YT1D_HEADLESS: "false"
+          YT1D_PROXY: ${{ secrets.YT1D_PROXY }}
       - uses: actions/upload-artifact@v4
         with:
           name: link.txt

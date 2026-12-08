@@ -10,6 +10,8 @@ export default class Yt1dAPI {
     private lastCaptchaClick;
     formatsTimeout: number;
     downloadLinkTimeout: number;
+    /** HTTP(S)/SOCKS5 proxy used by the browser, e.g. http://user:pass@host:port (env YT1D_PROXY by default) */
+    proxy: string | null;
     getDownloadLink(videoLink: string): Promise<string>;
     private collectCandidates;
     private waitForFormats;

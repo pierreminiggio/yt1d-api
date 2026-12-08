@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const puppeteer_1 = __importDefault(require("puppeteer"));
 const fs_1 = require("fs");
 const path_1 = __importDefault(require("path"));
+const ProxyConfig_1 = require("./ProxyConfig");
 const FormatPicker_1 = require("./FormatPicker");
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const PICK_ATTRIBUTE = 'data-yt1d-pick';
@@ -23,15 +24,25 @@ class Yt1dAPI {
         this.lastCaptchaClick = 0;
         this.formatsTimeout = 90000;
         this.downloadLinkTimeout = 60000;
+        /** HTTP(S)/SOCKS5 proxy used by the browser, e.g. http://user:pass@host:port (env YT1D_PROXY by default) */
+        this.proxy = process.env.YT1D_PROXY || null;
     }
     async getDownloadLink(videoLink) {
-        const browser = await puppeteer_1.default.launch(this.puppeteerOptions);
+        const proxy = (0, ProxyConfig_1.parseProxy)(this.proxy);
+        const launchOptions = {
+            ...this.puppeteerOptions,
+            args: [...(this.puppeteerOptions.args || []), ...(proxy ? ['--proxy-server=' + proxy.server] : [])]
+        };
+        const browser = await puppeteer_1.default.launch(launchOptions);
         let page = null;
         try {
             const pages = await browser.pages();
             page = pages.length > 0 ? pages[0] : await browser.newPage();
             const mainPage = page;
             await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36');
+            if (proxy && proxy.username) {
+                await page.authenticate({ username: proxy.username, password: proxy.password || '' });
+            }
             await page.setViewport({ width: 1366, height: 900 });
             await page.evaluateOnNewDocument(() => {
                 Object.defineProperty(navigator, 'webdriver', { get: () => undefined });

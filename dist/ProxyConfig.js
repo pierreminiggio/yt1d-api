@@ -1,0 +1,26 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.parseProxy = void 0;
+function parseProxy(raw) {
+    const value = (raw || '').trim();
+    if (value === '') {
+        return null;
+    }
+    const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'http://' + value;
+    let url;
+    try {
+        url = new URL(withScheme);
+    }
+    catch (e) {
+        throw Error('Invalid proxy address');
+    }
+    if (!url.hostname) {
+        throw Error('Invalid proxy address (no host)');
+    }
+    return {
+        server: url.protocol + '//' + url.host,
+        username: url.username ? decodeURIComponent(url.username) : null,
+        password: url.password ? decodeURIComponent(url.password) : null
+    };
+}
+exports.parseProxy = parseProxy;

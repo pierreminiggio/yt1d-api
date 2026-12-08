@@ -1,6 +1,7 @@
 import puppeteer, { Browser, BrowserConnectOptions, BrowserLaunchArgumentOptions, LaunchOptions, Page, Product } from 'puppeteer'
 import { promises as fs } from 'fs'
 import path from 'path'
+import { parseProxy } from './ProxyConfig'
 import { FormatCandidate, pickBestDirect, pickBestMp4 } from './FormatPicker'
 
 type PuppeteerOptions = LaunchOptions & BrowserLaunchArgumentOptions & BrowserConnectOptions & {
@@ -30,9 +31,17 @@ export default class Yt1dAPI {
     public formatsTimeout = 90000
     public downloadLinkTimeout = 60000
 
+    /** HTTP(S)/SOCKS5 proxy used by the browser, e.g. http://user:pass@host:port (env YT1D_PROXY by default) */
+    public proxy: string | null = process.env.YT1D_PROXY || null
+
     async getDownloadLink(videoLink: string): Promise<string>
     {
-        const browser = await puppeteer.launch(this.puppeteerOptions)
+        const proxy = parseProxy(this.proxy)
+        const launchOptions = {
+            ...this.puppeteerOptions,
+            args: [...(this.puppeteerOptions.args || []), ...(proxy ? ['--proxy-server=' + proxy.server] : [])]
+        }
+        const browser = await puppeteer.launch(launchOptions)
         let page: Page | null = null
 
         try {
@@ -43,6 +52,10 @@ export default class Yt1dAPI {
             await page.setUserAgent(
                 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36'
             )
+            if (proxy && proxy.username) {
+                await page.authenticate({username: proxy.username, password: proxy.password || ''})
+            }
+
             await page.setViewport({width: 1366, height: 900})
             await page.evaluateOnNewDocument(() => {
                 Object.defineProperty(navigator, 'webdriver', {get: () => undefined})
