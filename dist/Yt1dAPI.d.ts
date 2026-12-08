@@ -8,11 +8,15 @@ export default class Yt1dAPI {
     /** Where the page HTML + screenshot are dumped when something fails (env YT1D_DEBUG_DIR by default) */
     debugDir: string | null;
     private lastCaptchaClick;
+    private log;
     formatsTimeout: number;
     downloadLinkTimeout: number;
     /** HTTP(S)/SOCKS5 proxy used by the browser, e.g. http://user:pass@host:port (env YT1D_PROXY by default) */
     proxy: string | null;
     getDownloadLink(videoLink: string): Promise<string>;
+    private attachLogging;
+    /** Tells which IP the target site sees (proves whether the proxy is really used) */
+    private logExitIp;
     private collectCandidates;
     private waitForFormats;
     /**

@@ -7,6 +7,7 @@ const puppeteer_1 = __importDefault(require("puppeteer"));
 const fs_1 = require("fs");
 const path_1 = __importDefault(require("path"));
 const ProxyConfig_1 = require("./ProxyConfig");
+const DebugLog_1 = require("./DebugLog");
 const FormatPicker_1 = require("./FormatPicker");
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const PICK_ATTRIBUTE = 'data-yt1d-pick';
@@ -22,6 +23,7 @@ class Yt1dAPI {
         /** Where the page HTML + screenshot are dumped when something fails (env YT1D_DEBUG_DIR by default) */
         this.debugDir = process.env.YT1D_DEBUG_DIR || null;
         this.lastCaptchaClick = 0;
+        this.log = new DebugLog_1.DebugLog();
         this.formatsTimeout = 90000;
         this.downloadLinkTimeout = 60000;
         /** HTTP(S)/SOCKS5 proxy used by the browser, e.g. http://user:pass@host:port (env YT1D_PROXY by default) */
@@ -59,7 +61,11 @@ class Yt1dAPI {
                     // The popup may already be closed
                 }
             });
+            this.log = new DebugLog_1.DebugLog();
+            this.log.add('proxy', (0, DebugLog_1.redactProxy)(this.proxy));
+            this.attachLogging(page);
             await page.goto('https://yt1d.com', { waitUntil: 'domcontentloaded', timeout: 60000 });
+            await this.logExitIp(page);
             const urlInputSelector = '#txt-url';
             await page.waitForSelector(urlInputSelector, { timeout: 30000 });
             await page.click(urlInputSelector, { clickCount: 3 });
@@ -102,6 +108,37 @@ class Yt1dAPI {
         }
         finally {
             await browser.close();
+        }
+    }
+    attachLogging(page) {
+        page.on('console', message => {
+            if (['error', 'warning'].includes(message.type())) {
+                this.log.add('console.' + message.type(), message.text());
+            }
+        });
+        page.on('pageerror', (error) => this.log.add('pageerror', String(error && error.message ? error.message : error)));
+        page.on('requestfailed', request => {
+            const failure = request.failure();
+            this.log.add('request.failed', request.url() + ' ' + (failure ? failure.errorText : ''));
+        });
+        page.on('response', response => {
+            const url = response.url();
+            if (response.status() >= 400 || /turnstile|challenges\.cloudflare/i.test(url)) {
+                this.log.add('response.' + response.status(), url);
+            }
+        });
+    }
+    /** Tells which IP the target site sees (proves whether the proxy is really used) */
+    async logExitIp(page) {
+        try {
+            const ip = await page.evaluate(async () => {
+                const response = await fetch('https://api.ipify.org');
+                return await response.text();
+            });
+            this.log.add('exit-ip', ip);
+        }
+        catch (e) {
+            this.log.add('exit-ip', 'unknown (' + (e && e.message ? e.message : e) + ')');
         }
     }
     async collectCandidates(page) {
@@ -214,9 +251,11 @@ class Yt1dAPI {
         if (!this.debugDir || !page) {
             return;
         }
+        console.error('--- yt1d debug log ---\n' + this.log.toString() + '\n--- end ---');
         try {
             await fs_1.promises.mkdir(this.debugDir, { recursive: true });
             await fs_1.promises.writeFile(path_1.default.join(this.debugDir, 'page.html'), await page.content());
+            await fs_1.promises.writeFile(path_1.default.join(this.debugDir, 'network.log'), this.log.toString() + '\n');
             await page.screenshot({ path: path_1.default.join(this.debugDir, 'page.png'), fullPage: true });
         }
         catch (e) {

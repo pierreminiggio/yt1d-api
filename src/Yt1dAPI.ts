@@ -2,6 +2,7 @@ import puppeteer, { Browser, BrowserConnectOptions, BrowserLaunchArgumentOptions
 import { promises as fs } from 'fs'
 import path from 'path'
 import { parseProxy } from './ProxyConfig'
+import { DebugLog, redactProxy } from './DebugLog'
 import { FormatCandidate, pickBestDirect, pickBestMp4 } from './FormatPicker'
 
 type PuppeteerOptions = LaunchOptions & BrowserLaunchArgumentOptions & BrowserConnectOptions & {
@@ -27,6 +28,7 @@ export default class Yt1dAPI {
     public debugDir: string | null = process.env.YT1D_DEBUG_DIR || null
 
     private lastCaptchaClick = 0
+    private log = new DebugLog()
 
     public formatsTimeout = 90000
     public downloadLinkTimeout = 60000
@@ -73,7 +75,12 @@ export default class Yt1dAPI {
                 }
             })
 
+            this.log = new DebugLog()
+            this.log.add('proxy', redactProxy(this.proxy))
+            this.attachLogging(page)
+
             await page.goto('https://yt1d.com', {waitUntil: 'domcontentloaded', timeout: 60000})
+            await this.logExitIp(page)
 
             const urlInputSelector = '#txt-url'
             await page.waitForSelector(urlInputSelector, {timeout: 30000})
@@ -122,6 +129,40 @@ export default class Yt1dAPI {
             throw error
         } finally {
             await browser.close()
+        }
+    }
+
+    private attachLogging(page: Page): void {
+        page.on('console', message => {
+            if (['error', 'warning'].includes(message.type())) {
+                this.log.add('console.' + message.type(), message.text())
+            }
+        })
+        page.on('pageerror', (error: any) => this.log.add('pageerror', String(error && error.message ? error.message : error)))
+        page.on('requestfailed', request => {
+            const failure = request.failure()
+            this.log.add('request.failed', request.url() + ' ' + (failure ? failure.errorText : ''))
+        })
+        page.on('response', response => {
+            const url = response.url()
+
+            if (response.status() >= 400 || /turnstile|challenges\.cloudflare/i.test(url)) {
+                this.log.add('response.' + response.status(), url)
+            }
+        })
+    }
+
+    /** Tells which IP the target site sees (proves whether the proxy is really used) */
+    private async logExitIp(page: Page): Promise<void> {
+        try {
+            const ip = await page.evaluate(async () => {
+                const response = await fetch('https://api.ipify.org')
+
+                return await response.text()
+            })
+            this.log.add('exit-ip', ip)
+        } catch (e: any) {
+            this.log.add('exit-ip', 'unknown (' + (e && e.message ? e.message : e) + ')')
         }
     }
 
@@ -270,9 +311,12 @@ export default class Yt1dAPI {
             return
         }
 
+        console.error('--- yt1d debug log ---\n' + this.log.toString() + '\n--- end ---')
+
         try {
             await fs.mkdir(this.debugDir, {recursive: true})
             await fs.writeFile(path.join(this.debugDir, 'page.html'), await page.content())
+            await fs.writeFile(path.join(this.debugDir, 'network.log'), this.log.toString() + '\n')
             await page.screenshot({path: path.join(this.debugDir, 'page.png'), fullPage: true})
         } catch (e) {
             // Debug is best effort
